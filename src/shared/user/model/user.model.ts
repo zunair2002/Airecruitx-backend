@@ -197,6 +197,11 @@ userSchema.pre("save", async function (next) {
   if (!this.isModified("password") || !this.password) {
     return next();
   }
+  // Pending signup records already store a bcrypt hash. Keeping that hash avoids
+  // retaining a plaintext password between signup and OTP verification.
+  if (/^\$2[aby]\$\d{2}\$/.test(this.password)) {
+    return next();
+  }
   const salt = await bcrypt.genSalt(10);
   this.password = await bcrypt.hash(this.password, salt);
   next();
