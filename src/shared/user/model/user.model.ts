@@ -47,6 +47,12 @@ export interface IUser extends Document {
   // accounts start false and must confirm ownership of the email via OTP before they
   // can log in — see auth.service.ts's verifyEmail/resendOtp.
   emailVerified: boolean;
+  sessionVersion?: number;
+  resetCodeHash?: string;
+  resetGrantHash?: string;
+  resetExpiresAt?: Date;
+  resetRequestedAt?: Date;
+  resetAttempts?: number;
   emailOtp?: string;
   emailOtpExpiresAt?: Date;
   createdAt: Date;
@@ -157,6 +163,12 @@ const userSchema = new Schema<IUser>(
       required: true,
       default: false,
     },
+    sessionVersion: { type: Number, default: 0 },
+    resetCodeHash: { type: String, select: false },
+    resetGrantHash: { type: String, select: false },
+    resetExpiresAt: { type: Date, select: false },
+    resetRequestedAt: { type: Date, select: false },
+    resetAttempts: { type: Number, select: false },
     emailOtp: {
       type: String,
       required: false,
@@ -183,6 +195,11 @@ userSchema.index(
 // Google-authenticated users never have a password, so this simply skips them.
 userSchema.pre("save", async function (next) {
   if (!this.isModified("password") || !this.password) {
+    return next();
+  }
+  // Pending signup records already store a bcrypt hash. Keeping that hash avoids
+  // retaining a plaintext password between signup and OTP verification.
+  if (/^\$2[aby]\$\d{2}\$/.test(this.password)) {
     return next();
   }
   const salt = await bcrypt.genSalt(10);

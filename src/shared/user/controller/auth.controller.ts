@@ -52,7 +52,7 @@ export const signupHandler = asyncHandler(async (req: Request, res: Response) =>
     throw new AppError(`role must be one of: ${VALID_ROLES.join(", ")}`, 400);
   }
 
-  const { user } = await authService.signup({ name, email, password, role });
+  const { email: signupEmail } = await authService.signup({ name, email, password, role });
 
   // No cookie/token here — a password signup must verify the OTP just emailed to
   // them before they get a session (see verifyEmailHandler, where the token is
@@ -60,7 +60,7 @@ export const signupHandler = asyncHandler(async (req: Request, res: Response) =>
   res.status(201).json({
     success: true,
     data: {
-      email: user.email,
+      email: signupEmail,
       message: "Account created. Enter the verification code we emailed you to log in.",
     },
   });

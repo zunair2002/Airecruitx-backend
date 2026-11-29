@@ -1,6 +1,9 @@
+import { randomInt } from "crypto";
+import bcrypt from "bcrypt";
 import jwt from "jsonwebtoken";
 import { firebaseAuth } from "../../../config/firebase";
 import { User, IUser, UserRole } from "../model/user.model";
+import { PendingSignup } from "../model/pendingSignup.model";
 import { AppError } from "../../../utils/AppError";
 import { sendOtpEmail } from "../../email/email.service";
 
@@ -16,102 +19,129 @@ interface LoginInput {
   password: string;
 }
 
-const generateToken = (userId: string) => {
+const generateToken = (userId: string, version = 0) => {
   const secret = process.env.JWT_SECRET;
   if (!secret) {
     throw new AppError("JWT_SECRET is not defined in the environment", 500);
   }
-  return jwt.sign({ id: userId }, secret, {
+  return jwt.sign({ id: userId, version }, secret, {
     expiresIn: "1d", // Token expires in 1 day
   });
 };
 
 const OTP_VALIDITY_MS = 10 * 60 * 1000; // 10 minutes
 
-const generateOtp = (): string => String(Math.floor(100000 + Math.random() * 900000));
+const generateOtp = (): string => String(randomInt(100000, 1000000));
 
 // Creates the account but does NOT log the candidate in — password-based signups must
 // verify ownership of the email (via the OTP just sent) before they get a session; see
 // verifyEmail below, which is where the token is actually issued. Google accounts skip
 // all of this (see googleLogin) since Google has already verified the email.
-//
-// The OTP is returned here (not just emailed) so the controller can echo it back in
-// non-production environments — purely a local-dev convenience for when the SMTP
-// account is unreachable/rate-limited (e.g. Gmail's daily send cap), so testing the
-// signup flow never has to block on that. Never exposed when NODE_ENV=production.
-export const signup = async (input: SignupInput): Promise<{ user: IUser; otp: string }> => {
+export const signup = async (input: SignupInput): Promise<{ email: string }> => {
   const { name, email, password, role } = input;
+  const normalizedEmail = email.toLowerCase();
 
-  const existing = await User.findOne({ email: email.toLowerCase() });
+  const existing = await User.findOne({ email: normalizedEmail });
   if (existing) {
     throw new AppError("Email already registered", 409);
   }
 
   const otp = generateOtp();
+  const expiresAt = new Date(Date.now() + OTP_VALIDITY_MS);
+  const [passwordHash, otpHash] = await Promise.all([bcrypt.hash(password, 10), bcrypt.hash(otp, 10)]);
 
-  // Password is hashed automatically by the pre-save hook on the User model.
-  const user = await User.create({
+  // Repeating signup before verification simply replaces the pending code. This
+  // lets a user recover when the first email is delayed without creating a User.
+  await PendingSignup.findOneAndUpdate({ email: normalizedEmail }, {
     name,
-    email,
-    password,
+    email: normalizedEmail,
+    passwordHash,
     role,
-    authProvider: "password",
-    emailVerified: false,
-    emailOtp: otp,
-    emailOtpExpiresAt: new Date(Date.now() + OTP_VALIDITY_MS),
-  });
+    otpHash,
+    expiresAt,
+  }, { upsert: true, new: true, runValidators: true, setDefaultsOnInsert: true });
 
-  // Sent in the background (retried, failures logged); resendOtp covers a lost email.
-  await sendOtpEmail(user.email, user.name, otp);
+  // Wait for SMTP acceptance so failures are visible and resend can recover.
+  await sendOtpEmail(normalizedEmail, otp, "signup");
 
-  user.password = undefined;
-  user.emailOtp = undefined;
-  return { user, otp };
+  return { email: normalizedEmail };
 };
 
 export const verifyEmail = async (
   email: string,
   otp: string
 ): Promise<{ token: string; user: IUser }> => {
-  const user = await User.findOne({ email: email.toLowerCase() }).select("+emailOtp +emailOtpExpiresAt");
-  if (!user) {
-    throw new AppError("Invalid email or code", 400);
-  }
-  if (user.emailVerified) {
+  const normalizedEmail = email.toLowerCase();
+  const existingUser = await User.findOne({ email: normalizedEmail });
+  if (existingUser?.emailVerified) {
     throw new AppError("Email is already verified", 409);
   }
-  if (!user.emailOtp || !user.emailOtpExpiresAt || user.emailOtpExpiresAt.getTime() < Date.now()) {
-    throw new AppError("Code has expired. Request a new one.", 410);
+
+  const pending = await PendingSignup.findOne({ email: normalizedEmail }).select("+passwordHash +otpHash");
+  if (!pending || pending.expiresAt.getTime() < Date.now()) {
+    if (pending) await PendingSignup.deleteOne({ _id: pending._id });
+    // Allows accounts created by the prior implementation to finish verification.
+    if (existingUser) return verifyLegacyEmail(existingUser, otp);
+    throw new AppError("Invalid email or code", 400);
   }
-  if (user.emailOtp !== otp) {
+  if (!(await bcrypt.compare(otp, pending.otpHash))) {
     throw new AppError("Invalid email or code", 400);
   }
 
-  user.emailVerified = true;
-  user.emailOtp = undefined;
-  user.emailOtpExpiresAt = undefined;
-  await user.save();
+  // A Google account could have been created for this address since signup.
+  if (existingUser) throw new AppError("Email already registered", 409);
+  const user = await User.create({
+    name: pending.name,
+    email: pending.email,
+    password: pending.passwordHash,
+    role: pending.role,
+    authProvider: "password",
+    emailVerified: true,
+  });
+  await PendingSignup.deleteOne({ _id: pending._id });
 
-  const token = generateToken(user._id.toString());
+  const token = generateToken(user._id.toString(), user.sessionVersion);
   return { token, user };
 };
 
 export const resendOtp = async (email: string): Promise<{ otp: string }> => {
-  const user = await User.findOne({ email: email.toLowerCase() });
-  if (!user) {
-    throw new AppError("Invalid email or code", 400);
-  }
-  if (user.emailVerified) {
+  const normalizedEmail = email.toLowerCase();
+  const user = await User.findOne({ email: normalizedEmail });
+  if (user?.emailVerified) {
     throw new AppError("Email is already verified", 409);
   }
 
   const otp = generateOtp();
+  const pending = await PendingSignup.findOne({ email: normalizedEmail });
+  if (pending) {
+    pending.otpHash = await bcrypt.hash(otp, 10);
+    pending.expiresAt = new Date(Date.now() + OTP_VALIDITY_MS);
+    await pending.save();
+    await sendOtpEmail(pending.email, otp, "resend");
+    return { otp };
+  }
+
+  if (!user) throw new AppError("Invalid email or code", 400);
+  // Compatibility for unverified users created before pending signups existed.
   user.emailOtp = otp;
   user.emailOtpExpiresAt = new Date(Date.now() + OTP_VALIDITY_MS);
   await user.save();
 
-  await sendOtpEmail(user.email, user.name, otp);
+  await sendOtpEmail(user.email, otp, "resend");
   return { otp };
+};
+
+const verifyLegacyEmail = async (user: IUser, otp: string): Promise<{ token: string; user: IUser }> => {
+  const stored = await User.findById(user._id).select("+emailOtp +emailOtpExpiresAt");
+  if (!stored || !stored.emailOtp || !stored.emailOtpExpiresAt || stored.emailOtpExpiresAt.getTime() < Date.now()) {
+    throw new AppError("Code has expired. Request a new one.", 410);
+  }
+  if (stored.emailOtp !== otp) throw new AppError("Invalid email or code", 400);
+  stored.emailVerified = true;
+  stored.emailOtp = undefined;
+  stored.emailOtpExpiresAt = undefined;
+  await stored.save();
+  return { token: generateToken(stored._id.toString(), stored.sessionVersion), user: stored };
 };
 
 export const login = async (
@@ -140,7 +170,7 @@ export const login = async (
     throw new AppError("Please verify your email before logging in", 403);
   }
 
-  const token = generateToken(user._id.toString());
+  const token = generateToken(user._id.toString(), user.sessionVersion);
 
   user.password = undefined;
   return { token, user };
@@ -174,7 +204,7 @@ export const googleLogin = async (
       throw new AppError("Account is deactivated", 403);
     }
     // Existing Google user: no password involved, just issue our own session token.
-    const token = generateToken(existing._id.toString());
+    const token = generateToken(existing._id.toString(), existing.sessionVersion);
     return { token, user: existing };
   }
 
@@ -190,7 +220,7 @@ export const googleLogin = async (
     emailVerified: true,
   });
 
-  const token = generateToken(newUser._id.toString());
+  const token = generateToken(newUser._id.toString(), newUser.sessionVersion);
   return { token, user: newUser };
 };
 
