@@ -17,7 +17,6 @@ dns.setServers(["1.1.1.1", "8.8.8.8"]);
 const PORT = process.env.PORT || 5000;
 
 const start = async () => {
-  // Practice questions (src/ai/practice_questions.json): loaded + validated once; problems are logged
   validatePracticeBank();
   await connectDB();
 

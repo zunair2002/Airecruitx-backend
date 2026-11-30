@@ -74,8 +74,7 @@ app.get("/health", (_req, res) => {
 });
 
 // Standalone AI evaluator: the same model, prompt and weights the interview flow uses,
-// for one answer without a session.
-// Body: { stage: "basic" | "technical", question, answer, keyPoints? | referenceAnswer?, topic?, level? }
+
 app.post(
   "/api/ai/evaluate",
   requireAuth,

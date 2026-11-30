@@ -28,24 +28,18 @@ export interface IUser extends Document {
   authProvider: AuthProvider;
   avatarUrl?: string;
   avatarPublicId?: string;
+  companyName?: string;
+  phoneNumber?: string;
+  companyLocation?: string;
   headline?: string;
   about?: string;
   interests: string[];
   isActive: boolean;
-  // Candidate subscription tier: gates premium courses and the daily practice-interview limit.
   plan: UserPlan;
-  // When premium ends (Stripe: end of the paid period; admin grant: optional end date).
-  // Unset means no end date. Read the plan through effectivePlan() so a lapsed date counts as free.
   planExpiresAt?: Date;
   planSource?: PlanSource;
   subscription?: IUserSubscription;
-  // Start times of brand-new practice sessions, kept apart from the sessions themselves
-  // (which get deleted when replaced) so the daily allowance can't be reset by
-  // abandoning a session. Capped to the most recent entries; see practiceUsage.service.ts.
   practiceStarts?: Date[];
-  // Google accounts are verified by Google itself (true from creation). Password
-  // accounts start false and must confirm ownership of the email via OTP before they
-  // can log in — see auth.service.ts's verifyEmail/resendOtp.
   emailVerified: boolean;
   sessionVersion?: number;
   resetCodeHash?: string;
@@ -110,6 +104,9 @@ const userSchema = new Schema<IUser>(
       required: false,
       select: false,
     },
+    companyName: { type: String, trim: true, maxlength: 160 },
+    phoneNumber: { type: String, trim: true, maxlength: 32 },
+    companyLocation: { type: String, trim: true, maxlength: 200 },
     headline: {
       type: String,
       trim: true,
@@ -191,14 +188,10 @@ userSchema.index(
   }
 );
 
-// Only hash the password when it is set/changed, and only for the "password" auth flow.
-// Google-authenticated users never have a password, so this simply skips them.
 userSchema.pre("save", async function (next) {
   if (!this.isModified("password") || !this.password) {
     return next();
   }
-  // Pending signup records already store a bcrypt hash. Keeping that hash avoids
-  // retaining a plaintext password between signup and OTP verification.
   if (/^\$2[aby]\$\d{2}\$/.test(this.password)) {
     return next();
   }
@@ -212,7 +205,6 @@ userSchema.methods.comparePassword = function (candidate: string): Promise<boole
   return bcrypt.compare(candidate, this.password);
 };
 
-// Billing webhooks look a user up by their Stripe customer / subscription id.
 userSchema.index({ "subscription.stripeCustomerId": 1 }, { sparse: true });
 userSchema.index({ "subscription.stripeSubscriptionId": 1 }, { sparse: true });
 // Hourly sweep for premium plans whose end date has passed (config/planExpiryScheduler.ts).
@@ -220,7 +212,6 @@ userSchema.index({ plan: 1, planExpiresAt: 1 });
 
 export const User = model<IUser>("User", userSchema);
 
-/** The plan in force right now: premium only while planExpiresAt (if any) is in the future. */
 export const effectivePlan = (user: Pick<IUser, "plan" | "planExpiresAt"> | null | undefined): UserPlan => {
   if (user?.plan !== "premium") return "free";
   if (user.planExpiresAt && new Date(user.planExpiresAt).getTime() <= Date.now()) return "free";

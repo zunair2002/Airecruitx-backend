@@ -1,6 +1,4 @@
-// Premium subscription settings. Prices are in the smallest currency unit (cents).
-// STRIPE_PREMIUM_PRICE_ID, when set, uses a recurring Price created in the Stripe
-// dashboard; otherwise checkout creates the price inline from PREMIUM_PRICE_CENTS.
+// Premium subscription settings.
 
 export type BillingInterval = "month" | "year";
 

@@ -1,9 +1,7 @@
 import cron from "node-cron";
 import { expireLapsedPlans } from "../shared/billing/service/billing.service";
 
-// Hourly: premium plans whose end date has passed (a cancelled or unpaid subscription,
-// or an admin grant that ran out) go back to free. Plan checks already treat a past
-// planExpiresAt as free, so this only keeps the stored plan and notifications accurate.
+//Hourly, expired premium subscriptions are changed back to free, and users are notified.
 export const startPlanExpiryScheduler = (): void => {
   let running = false;
   cron.schedule("7 * * * *", async () => {

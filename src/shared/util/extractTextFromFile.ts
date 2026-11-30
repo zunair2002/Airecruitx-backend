@@ -41,7 +41,6 @@ const parsePdf = async (buffer: Buffer): Promise<string> => {
     for (let pageNumber = 1; pageNumber <= doc.numPages; pageNumber++) {
       const page = await doc.getPage(pageNumber);
       const content = await page.getTextContent();
-      // hasEOL preserves line structure (needed for line-based parsing like "Q:/A:/Marks:").
       const pageText = content.items
         .map((item: any) => ("str" in item ? item.str + (item.hasEOL ? "\n" : " ") : ""))
         .join("");

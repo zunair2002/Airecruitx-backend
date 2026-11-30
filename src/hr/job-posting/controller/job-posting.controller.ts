@@ -8,8 +8,7 @@ export const createJobHandler = asyncHandler(async (req: Request, res: Response)
   const hrId = req.user!._id.toString();
   const { title, description, requiredSkills } = req.body ?? {};
 
-  // multipart form fields always arrive as strings — accept either a comma-separated
-  // string (from the JD-upload form) or an array (plain JSON callers).
+// Accepts form data as comma-separated strings or JSON data as arrays.
   const requiredSkillsArray = Array.isArray(requiredSkills)
     ? requiredSkills
     : typeof requiredSkills === "string" && requiredSkills.length > 0
@@ -17,6 +16,7 @@ export const createJobHandler = asyncHandler(async (req: Request, res: Response)
       : [];
 
   const job = await jobPostingService.createJob(hrId, {
+    companyName: req.user!.companyName,
     title,
     description,
     requiredSkills: requiredSkillsArray,
@@ -47,11 +47,7 @@ export const updateJobStatusHandler = asyncHandler(async (req: Request, res: Res
   res.status(200).json({ success: true, data: job });
 });
 
-// Replaces the whole organizational-interview question pool for a job from an
 // uploaded PDF/DOCX ("Q: / A: / Marks:" per question — see
-// orgInterviewQuestionSet.service.ts) instead of HR typing each question into a form.
-// questionsPerInterview (optional) caps how many of the pool's questions each
-// candidate is actually asked, drawn at random and shuffled per candidate.
 export const uploadQuestionSetHandler = asyncHandler(async (req: Request, res: Response) => {
   const hrId = req.user!._id.toString();
   const { questionsPerInterview } = req.body ?? {};

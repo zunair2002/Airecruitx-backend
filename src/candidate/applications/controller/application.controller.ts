@@ -19,10 +19,7 @@ export const listMyApplicationsHandler = asyncHandler(async (req: Request, res: 
   res.status(200).json({ success: true, data: applications });
 });
 
-// The org-interview handlers below are token-authenticated, not requireAuth-gated — the
-// candidate reaches them from an emailed link, possibly without an active login
-// session on that device. See resolveActiveOrgInterviewInvite in application.service.ts.
-
+// The candidate can access the interview through an emailed link
 const requireToken = (params: Request["params"]): string => {
   const { token } = params;
   if (!token || typeof token !== "string") {

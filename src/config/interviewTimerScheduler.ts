@@ -4,10 +4,7 @@ import {
   recoverPendingInterviewJobs,
 } from "../candidate/interview/service/interview.service";
 
-// Finishes interviews whose time limit (MongoDB expiresAt) ran out and restarts pending
-// background work (e.g. after a restart). Runs once at startup, then every 30 seconds.
-// Double finalization is prevented by the in-process dedup map and the atomic
-// "in_progress" -> "completed"/"expired" update in interview.service.ts.
+//Checks and completes expired interviews every 30 seconds without processing them twice.
 export const startInterviewTimerScheduler = (): void => {
   let running = false;
   const sweep = async (): Promise<void> => {

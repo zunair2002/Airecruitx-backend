@@ -13,10 +13,9 @@ import { logActivity } from "../../activity-log/service/activity-log.service";
 
 export const listTickets = async (): Promise<SupportTicketDTO[]> => listAllTicketDTOs();
 
-/**
- * Marks a ticket resolved. An optional `adminReply` is appended to the chat
- * as an admin message (and kept in the legacy `adminReply` field).
- */
+
+ // as an admin message (and kept in the legacy `adminReply` field).
+
 export const resolveTicket = async (
   adminId: string,
   ticketId: string,

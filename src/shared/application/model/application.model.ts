@@ -1,17 +1,8 @@
 import { Schema, model, Document, Types } from "mongoose";
 
 export type ApplicationStatus = "pending" | "shortlisted" | "selected" | "rejected";
-
-// No fixed date/time — HR invites the candidate with a unique link valid for a
-// configurable window; the candidate takes the (AI-conducted) interview whenever they
-// like within that window. "invited" -> "completed" (finished in time) or "expired"
-// (window passed before they finished) are the only transitions; there's no separate
-// "scheduled" state since the invite itself is immediately usable.
-// "cancelled": ended early — by the proctoring policy (3rd violation) or by HR; see
-// cancelledAt / cancelReason / cancelledBy.
 export type OrgInterviewStatus = "invited" | "completed" | "expired" | "cancelled";
 
-// A proctoring violation reported by the candidate's browser during the org interview.
 export type OrgInterviewViolationType =
   | "tab_hidden"
   | "window_blur"
@@ -35,8 +26,6 @@ export interface IOrgInterview {
   cancelledBy?: "proctoring" | "hr";
   violations?: IOrgInterviewViolation[];
   notes?: string;
-  // "Add to Calendar" link for the validity window (an all-day range, not a fixed
-  // slot, since the candidate can take the interview any time within it).
   calendarLink?: string;
 }
 
@@ -55,8 +44,6 @@ export interface IApplication extends Document {
   matched: boolean;
   status: ApplicationStatus;
   interviewSessionId?: Types.ObjectId;
-  // Separate from interviewSessionId (the candidate-visible AI interview) since an
-  // organizational interview's session is HR-only visibility, per InterviewVisibility.
   orgInterviewSessionId?: Types.ObjectId;
   aiInterview: IAiInterview;
   orgInterview: IOrgInterview;
@@ -165,8 +152,6 @@ const applicationSchema = new Schema<IApplication>(
 
 // One application per candidate per job.
 applicationSchema.index({ jobId: 1, candidateId: 1 }, { unique: true });
-// Fast, collision-safe lookup for the public token-based org-interview link.
-// Sparse so the many applications with no invite yet (token undefined) don't conflict.
 applicationSchema.index({ "orgInterview.token": 1 }, { unique: true, sparse: true });
 
 export const Application = model<IApplication>("Application", applicationSchema);

@@ -3,7 +3,7 @@ import { asyncHandler } from "../../../utils/asyncHandler";
 import { AppError } from "../../../utils/AppError";
 import * as authService from "../service/auth.service";
 import * as candidateProfileService from "../service/candidate-profile.service";
-import { IUser, UserRole, effectivePlan } from "../model/user.model";
+import { IUser, User, UserRole, effectivePlan } from "../model/user.model";
 
 const VALID_ROLES: UserRole[] = ["candidate", "hr", "admin"];
 
@@ -29,6 +29,7 @@ const toPublicUser = (user: IUser) => ({
   role: user.role,
   authProvider: user.authProvider,
   avatarUrl: user.avatarUrl,
+  ...(user.role === "hr" && { companyName: user.companyName, phoneNumber: user.phoneNumber, companyLocation: user.companyLocation }),
   headline: user.headline ?? "",
   about: user.about ?? "",
   interests: user.interests ?? [],
@@ -158,6 +159,24 @@ export const meHandler = asyncHandler(async (req: Request, res: Response) => {
       orgId: user.orgId,
     },
   });
+});
+
+export const updateHrProfileHandler = asyncHandler(async (req: Request, res: Response) => {
+  const user = await User.findOne({ _id: req.user!._id, role: "hr" }).select("+avatarPublicId");
+  if (!user) throw new AppError("HR profile not found", 404);
+  const limits = { name: 160, companyName: 160, phoneNumber: 32, companyLocation: 200 };
+  for (const key of Object.keys(limits) as (keyof typeof limits)[]) {
+    const value = req.body?.[key];
+    if (typeof value !== "string" || !value.trim() || value.trim().length > limits[key])
+      throw new AppError(`Enter a valid ${key}`, 400);
+    user[key] = value.trim();
+  }
+  if (!/^[+\d() .-]+$/.test(user.phoneNumber!) || !/\d{5,15}/.test(user.phoneNumber!.replace(/\D/g, "")) || user.phoneNumber!.replace(/\D/g, "").length > 15)
+    throw new AppError("Enter a valid phone number", 400);
+  const removeAvatar = req.body.removeAvatar === "true" || req.body.removeAvatar === true;
+  if (removeAvatar && req.file) throw new AppError("Choose one photo action", 400);
+  await candidateProfileService.saveProfile(user, removeAvatar, req.file);
+  res.json({ success: true, data: toPublicUser(user) });
 });
 
 export const updateCandidateProfileHandler = asyncHandler(

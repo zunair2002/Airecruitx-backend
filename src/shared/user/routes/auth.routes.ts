@@ -8,6 +8,7 @@ import {
   meHandler,
   logoutHandler,
   updateCandidateProfileHandler,
+  updateHrProfileHandler,
 } from "../controller/auth.controller";
 import {
   requireAuth,
@@ -35,6 +36,7 @@ router.post("/resend-otp", resendOtpRateLimit, resendOtpHandler);
 router.post("/login", loginRateLimit, loginHandler);
 router.post("/google", googleLoginRateLimit, googleLoginHandler);
 router.get("/me", requireAuth, meHandler);
+router.patch("/hr-profile", requireAuth, requireRole("hr"), uploadCandidateAvatar, updateHrProfileHandler);
 router.patch(
   "/profile",
   requireAuth,

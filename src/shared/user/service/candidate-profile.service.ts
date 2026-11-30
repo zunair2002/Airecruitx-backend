@@ -12,11 +12,12 @@ export interface CandidateProfileInput {
 const uploadAvatar = (
   buffer: Buffer,
   userId: string,
+  folder = "candidate-avatars",
 ): Promise<{ url: string; publicId: string }> =>
   new Promise((resolve, reject) => {
     const stream = cloudinary.uploader.upload_stream(
       {
-        folder: "candidate-avatars",
+        folder,
         resource_type: "image",
         public_id: `${userId}-${Date.now()}`,
         overwrite: false,
@@ -86,22 +87,24 @@ export const updateCandidateProfile = async (
     throw new AppError("Candidate profile access required", 403);
   }
 
+  user.headline = input.headline.trim();
+  user.about = input.about.trim();
+  user.interests = [...new Set(input.interests.map((interest) => interest.trim()))];
+  return saveProfile(user, input.removeAvatar, avatarFile);
+};
+
+export const saveProfile = async (user: IUser, removeAvatar: boolean, avatarFile?: Express.Multer.File) => {
   const oldAvatarPublicId = user.avatarPublicId;
   let uploadedAvatar: { url: string; publicId: string } | undefined;
   if (avatarFile) {
-    uploadedAvatar = await uploadAvatar(avatarFile.buffer, userId);
+    uploadedAvatar = await uploadAvatar(avatarFile.buffer, user._id.toString(), user.role === "hr" ? "hr-avatars" : "candidate-avatars");
   }
 
-  user.headline = input.headline.trim();
-  user.about = input.about.trim();
-  user.interests = [
-    ...new Set(input.interests.map((interest) => interest.trim())),
-  ];
 
   if (uploadedAvatar) {
     user.avatarUrl = uploadedAvatar.url;
     user.avatarPublicId = uploadedAvatar.publicId;
-  } else if (input.removeAvatar) {
+  } else if (removeAvatar) {
     user.avatarUrl = undefined;
     user.avatarPublicId = undefined;
   }
@@ -113,7 +116,7 @@ export const updateCandidateProfile = async (
     throw error;
   }
 
-  if (uploadedAvatar || input.removeAvatar) {
+  if (uploadedAvatar || removeAvatar) {
     await removeStoredAvatar(oldAvatarPublicId);
   }
 

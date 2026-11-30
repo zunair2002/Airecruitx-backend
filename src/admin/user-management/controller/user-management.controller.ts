@@ -41,7 +41,6 @@ export const deleteUserHandler = asyncHandler(async (req: Request, res: Response
 });
 
 // Grants or removes Premium for a candidate. expiresAt (ISO date) is optional; null/absent
-// means no end date.
 export const setUserPlanHandler = asyncHandler(async (req: Request, res: Response) => {
   const { plan, expiresAt } = req.body ?? {};
   if (!USER_PLANS.includes(plan)) {

@@ -28,8 +28,7 @@ const notifyUser = async (userId: string, message: string): Promise<void> => {
   }
 };
 
-// The AI interview is started from an emailed link only, once HR has approved the
-// applicant (schedule or bulk trigger): the link opens the candidate's session page.
+
 const buildAiInterviewLink = (sessionId: string): string =>
   `${appBaseUrl()}/candidate/interview/session/${sessionId}`;
 
@@ -54,8 +53,7 @@ const emailAiInterviewLink = async (
   );
 };
 
-// An organisational interview is drawn from HR's uploaded question pool, so HR must
-// upload one (My jobs -> Question pool) before any candidate can be invited.
+// HR must upload interview questions for a job before inviting candidates to the organisational interview.
 const assertQuestionPool = async (jobId: string): Promise<void> => {
   const questionSet = await OrgInterviewQuestionSet.findOne({ jobId }, "questions");
   if (!questionSet || questionSet.questions.length === 0) {
@@ -74,9 +72,7 @@ const requireOwnedJob = async (hrId: string, jobId: string) => {
   return job;
 };
 
-// Enriches each application with its AI-interview and org-interview scores (only once
-// each session is completed) so HR's applicant table can show "ATS match % + AI score"
-// side by side without a separate report call per row.
+// Adds completed AI and HR interview scores to each application so HR can view them together with the ATS match score.
 const attachInterviewScores = async (applications: IApplication[]) => {
   const sessionIds = applications
     .flatMap((a) => [a.interviewSessionId, a.orgInterviewSessionId])
@@ -110,8 +106,7 @@ const attachInterviewScores = async (applications: IApplication[]) => {
   });
 };
 
-// minMatchScore lets HR filter straight to e.g. "80%+ match" instead of fetching every
-// applicant and filtering client-side — the same matchScore already computed at apply time.
+// Lets HR filter applicants by match score, e.g. only candidates with 80% or higher match.
 export const listApplicationsForJob = async (hrId: string, jobId: string, minMatchScore?: number) => {
   await requireOwnedJob(hrId, jobId);
   const filter: Record<string, unknown> = { jobId };
@@ -174,9 +169,7 @@ const applicationStatusNotification = (status: ApplicationStatus): string => {
   }
 };
 
-// pending -> shortlisted | rejected; shortlisted -> selected | rejected;
-// rejected -> shortlisted.
-// "selected" additionally requires a completed AI or org interview (checked separately).
+// Applications can move between pending, shortlisted, rejected, and selected, but selection requires a completed interview.
 const ALLOWED_STATUS_TRANSITIONS: Record<ApplicationStatus, ApplicationStatus[]> = {
   pending: ["shortlisted", "rejected"],
   shortlisted: ["selected", "rejected"],
@@ -251,8 +244,7 @@ export const updateApplicationStatus = async (
   return applyStatus(application, status);
 };
 
-// Lets HR shortlist/reject several applicants at once instead of one at a time.
-// All applications are validated first so a single invalid one doesn't leave the batch half-applied.
+// Allows HR to shortlist or reject multiple applicants at once, after validating all applications first.
 export const bulkUpdateApplicationStatus = async (
   hrId: string,
   applicationIds: string[],
@@ -287,10 +279,9 @@ export const bulkUpdateApplicationStatus = async (
 
 const INTERVIEW_DURATION_MINUTES = 30;
 
-// Formats a Date as the compact UTC form Google Calendar's URL API expects (YYYYMMDDTHHMMSSZ).
+// Converts a date into the UTC format required by Google Calendar.
 const toGoogleCalendarDate = (date: Date): string => date.toISOString().replace(/[-:]/g, "").split(".")[0] + "Z";
 
-// Builds a plain "Add to Google Calendar" link — no OAuth/API credentials needed,
 // the candidate just clicks it to add the event to their own calendar.
 const buildGoogleCalendarLink = (jobTitle: string, dateTime: Date, message?: string): string => {
   const start = toGoogleCalendarDate(dateTime);
@@ -329,8 +320,7 @@ export const scheduleAiInterview = async (
   const dateTime = new Date(input.dateTime);
   const calendarLink = buildGoogleCalendarLink(job.title, dateTime, input.message);
 
-  // Creates (or reuses, if already created) the real interview session tied to this
-  // application — separate from the candidate's private practice sessions.
+// Matlab candidate ki practice interviews alag hoti hain, aur HR ke job interview ke liye separate session banta hai.
   const session = await interviewService.startInterview(
     application.candidateId.toString(),
     applicationId,
@@ -370,9 +360,7 @@ const buildOrgInterviewLink = (token: string): string =>
 // Formats a Date as the YYYYMMDD form Google Calendar's URL API expects for all-day events.
 const toGoogleCalendarAllDayDate = (date: Date): string => date.toISOString().slice(0, 10).replace(/-/g, "");
 
-// Unlike buildGoogleCalendarLink above (a single fixed slot), this is an all-day event
-// spanning the whole validity window — there's no fixed time, just a "take it sometime
-// in this range" deadline, so an all-day range reads more honestly than a fake time slot.
+// Creates an all-day calendar event showing the full period in which the candidate can take the interview, rather than a fixed time slot.
 const buildOrgInterviewCalendarLink = (
   jobTitle: string,
   invitedAt: Date,
@@ -380,8 +368,7 @@ const buildOrgInterviewCalendarLink = (
   joinLink: string
 ): string => {
   const start = toGoogleCalendarAllDayDate(invitedAt);
-  // Google's all-day end date is exclusive, so bump it a day past expiresAt's date
-  // to make sure the actual expiry day itself is still shown as part of the range.
+// Adds one extra day because Google Calendar excludes the end date, ensuring the expiry day is included.
   const endExclusive = new Date(expiresAt);
   endExclusive.setDate(endExclusive.getDate() + 1);
   const end = toGoogleCalendarAllDayDate(endExclusive);
@@ -396,11 +383,7 @@ const buildOrgInterviewCalendarLink = (
   return `https://calendar.google.com/calendar/render?${params.toString()}`;
 };
 
-// Invites a candidate to a self-paced AI interview: generates a unique token good for
-// `validityDays` (default 2), emails them the link, and leaves the actual interview
-// session uncreated until they open it (see application.service.ts's
-// startOrgInterviewByToken) — so the opening question is fresh whenever they arrive,
-// not stale from invite time.
+// Sends the candidate a unique interview link valid for 2 days. The interview session is created only when the candidate opens the link.
 export const inviteToOrgInterview = async (
   hrId: string,
   applicationId: string,
@@ -416,8 +399,7 @@ export const inviteToOrgInterview = async (
   }
   await assertQuestionPool(application.jobId.toString());
 
-  // Re-inviting after a cancellation starts over: the cancelled session no longer
-  // accepts answers, so the new link must create a fresh one.
+// After cancellation, re-inviting creates a new interview session because the old one cannot accept answers.
   if (application.orgInterview?.status === "cancelled") {
     application.orgInterviewSessionId = undefined;
   }
@@ -439,9 +421,7 @@ export const inviteToOrgInterview = async (
     notes: application.orgInterview?.notes,
   };
   await application.save();
-
-  // Best-effort: a failed invite email shouldn't block the invite itself — HR can
-  // still see (and candidates could theoretically be given) the link in-app.
+// If the invite email fails, the invite is still created and HR can access its link in the app.
   try {
     const candidate = await User.findById(application.candidateId);
     if (candidate && job) {
@@ -467,15 +447,15 @@ export const inviteToOrgInterview = async (
   return application;
 };
 
-// The core "filter by match score, select many, invite them all at once" flow this
-// feature exists for — one broadcast action instead of scheduling candidates one by one.
+// Allows HR to select matched candidates and invite them all at once instead of one by one.
 export const bulkInviteToOrgInterview = async (
   hrId: string,
   applicationIds: string[],
   validityDays?: number
 ): Promise<IApplication[]> => {
-  // Check every job's question pool up front so a missing pool rejects the whole
-  // batch instead of inviting half of it.
+
+  // Checks all jobs' question pools first, so the batch fails if any pool is missing.
+
   const applications = await Promise.all(applicationIds.map((id) => assertHrOwnsApplication(hrId, id)));
   const notEligible = applications.filter((a) => !ORG_INVITE_STATUSES.includes(a.status));
   if (notEligible.length) {
@@ -495,10 +475,7 @@ export const bulkInviteToOrgInterview = async (
   }
   return results;
 };
-
-// HR withdraws an org-interview invite that was already sent. Reuses the shared
-// cancelOrgInterview (same "cancelled" status the proctoring policy sets), so the
-// candidate's token link stops working and shows "This invite was cancelled".
+// HR can cancel a sent interview invite, making its token link unusable for the candidate.
 export const cancelOrgInterviewInvite = async (
   hrId: string,
   applicationId: string,
@@ -547,11 +524,7 @@ export const cancelOrgInterviewInvite = async (
   return application;
 };
 
-// Manually (re)triggers the AI interview for several matched applicants at once —
-// mainly useful when the automatic trigger at apply-time failed (e.g. the interview
-// model was briefly unreachable). Each approved applicant is emailed the link to their
-// session (a still-open existing session gets the link again). Applicants that aren't
-// matched are skipped rather than erroring the whole batch.
+// Allows HR to restart AI interviews for multiple matched applicants and email them their interview links. Unmatched applicants are skipped.
 export const bulkTriggerAiInterview = async (
   hrId: string,
   applicationIds: string[]
@@ -566,8 +539,7 @@ export const bulkTriggerAiInterview = async (
 
     const job = await requireOwnedJob(hrId, application.jobId.toString());
 
-    // Already has a session (e.g. auto-started at apply time): HR's bulk action is the
-    // approval, so (re)send the emailed link unless that interview is already finished.
+    // If a session already exists, HR approval resends the interview link unless the interview is finished.
     if (application.interviewSessionId) {
       const existing = await InterviewSession.findById(application.interviewSessionId, "status");
       if (existing && existing.status !== "completed" && existing.status !== "expired") {

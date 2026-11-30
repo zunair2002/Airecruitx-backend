@@ -34,11 +34,6 @@ const send = async (to: string, subject: string, html: string, channel: "otp" | 
 // Waits between attempts: first try immediately, then retry after 1 s and after 5 s.
 const RETRY_DELAYS_MS = [1000, 5000];
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-
-/**
- * Sends in the background so the request never waits for SMTP. Failures are retried twice and
- * then logged with the recipient, kind and error message only (never the content or OTP).
- */
 const sendInBackground = (kind: string, to: string, subject: string, html: string): void => {
   void (async () => {
     for (let attempt = 0; ; attempt++) {
@@ -58,7 +53,6 @@ const sendInBackground = (kind: string, to: string, subject: string, html: strin
   });
 };
 
-// Sent right after a password-based signup (and again on resend) — the candidate/HR
 // enters this code to prove they own the email before they can log in.
 type OtpFlow = "signup" | "resend" | "forgot-password";
 
@@ -85,8 +79,7 @@ export async function deliverCode(to: string, subject: string, code: string, flo
   }
 }
 
-// Sent when HR invites a candidate to a self-paced AI interview: no fixed time, just
-// a personal link valid until expiresAt — the candidate can start it whenever suits them.
+// Sent when HR invites a candidate to an AI interview, allowing them to start anytime before the link expires.
 export const sendOrgInterviewInvite = async (
   to: string,
   candidateName: string,
@@ -108,9 +101,7 @@ export const sendOrgInterviewInvite = async (
   );
 };
 
-// Sent when HR approves a matched applicant for the AI interview (single schedule or
-// bulk trigger). The emailed link is the candidate's way in: it opens the interview
-// session page in the app (sign-in required, as the session belongs to them).
+//Sent when HR approves a candidate for an AI interview; the email link lets them access their interview after signing in.
 export const sendAiInterviewInvite = async (
   to: string,
   candidateName: string,
