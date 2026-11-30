@@ -3,9 +3,6 @@ import { Schema, model, Document, Types } from "mongoose";
 export type PaymentKind = "subscription" | "certificate";
 export type PaymentStatus = "paid" | "failed";
 
-// One charge shown in the candidate's payment history: a Premium invoice (from Stripe
-// Billing) or a certificate purchase (a one-off Checkout payment). Stripe is the source
-// of truth; this is a copy for display, upserted by the Stripe id so retries don't duplicate.
 export interface IPayment extends Document {
   userId: Types.ObjectId;
   kind: PaymentKind;

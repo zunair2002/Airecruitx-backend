@@ -19,7 +19,7 @@ import { AppError } from "../../../utils/AppError";
 import { Payment, IPayment } from "../model/payment.model";
 import { PRACTICE_LIMITS } from "../../../candidate/interview/service/practiceUsage.service";
 
-// ---------------------------------------------------------------- plans
+// plans
 export interface BillingPlan {
   id: UserPlan;
   name: string;
@@ -57,12 +57,10 @@ export const listPlans = (): { plans: BillingPlan[]; checkoutAvailable: boolean 
   checkoutAvailable: stripeConfigured(),
 });
 
-// ---------------------------------------------------------------- status
+// status
 // Stripe statuses that keep (or grant) Premium. past_due keeps it only for a short grace period.
 const LIVE_STATUSES = ["active", "trialing", "past_due"];
 const PREMIUM_STATUSES = ["active", "trialing"];
-// Small buffer after the paid period so a renewal webhook arriving a little late doesn't
-// drop the candidate to free for a moment.
 const RENEWAL_BUFFER_MS = 60 * 60 * 1000;
 
 export interface SubscriptionStatus {
@@ -109,7 +107,6 @@ const findUserOr404 = async (userId: string): Promise<IUser> => {
 export const getSubscriptionStatus = async (userId: string): Promise<SubscriptionStatus> =>
   toSubscriptionStatus(await findUserOr404(userId));
 
-// ---------------------------------------------------------------- helpers
 const stripeOr503 = (): Stripe => {
   if (!stripeConfigured()) {
     throw new AppError("Payments are not available right now. Please try again later.", 503);
@@ -117,7 +114,6 @@ const stripeOr503 = (): Stripe => {
   return getStripeClient();
 };
 
-/** Runs a Stripe API call; Stripe-side failures become a clear 502 instead of a bare 500. */
 const callStripe = async <T,>(label: string, fn: () => Promise<T>): Promise<T> => {
   try {
     return await fn();
@@ -146,7 +142,7 @@ const notify = async (userId: string, message: string): Promise<void> => {
 const formatDate = (date: Date): string =>
   date.toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric" });
 
-// ---------------------------------------------------------------- subscription sync
+// subscription sync
 const findUserForSubscription = async (subscription: Stripe.Subscription): Promise<IUser | null> => {
   const metaUserId = subscription.metadata?.userId;
   if (metaUserId && Types.ObjectId.isValid(metaUserId)) {
@@ -159,10 +155,6 @@ const findUserForSubscription = async (subscription: Stripe.Subscription): Promi
   );
 };
 
-/**
- * Copies a Stripe subscription onto the user and sets the plan from it. Idempotent, so the
- * webhook, the post-checkout confirm and the expiry sweep can all call it.
- */
 export const applySubscription = async (subscription: Stripe.Subscription): Promise<IUser | null> => {
   const user = await findUserForSubscription(subscription);
   if (!user) {
@@ -196,7 +188,6 @@ export const applySubscription = async (subscription: Stripe.Subscription): Prom
     user.planSource = "stripe";
     user.planExpiresAt = periodEnd ? new Date(periodEnd.getTime() + RENEWAL_BUFFER_MS) : undefined;
   } else if (subscription.status === "past_due") {
-    // The renewal failed and Stripe is retrying: keep Premium for a short grace period only.
     const graceEnd = new Date((periodStart ?? new Date()).getTime() + pastDueGraceDays() * 86_400_000);
     user.plan = "premium";
     user.planSource = "stripe";
@@ -219,7 +210,7 @@ export const applySubscription = async (subscription: Stripe.Subscription): Prom
   return user;
 };
 
-// ---------------------------------------------------------------- payment history
+// payment history
 const recordInvoice = async (invoice: Stripe.Invoice, status: "paid" | "failed"): Promise<void> => {
   if (!invoice.id) return;
   const customerId = idOf(invoice.customer as string | { id: string } | null);
@@ -261,7 +252,7 @@ const recordInvoice = async (invoice: Stripe.Invoice, status: "paid" | "failed")
   }
 };
 
-/** Certificate purchases (one-off Checkout payments) also appear in the payment history. */
+// Certificate purchases (one-off Checkout payments) also appear in the payment history. 
 export const recordCertificatePayment = async (
   userId: string,
   checkoutSession: Stripe.Checkout.Session
@@ -285,7 +276,7 @@ export const recordCertificatePayment = async (
 export const listPayments = async (userId: string): Promise<IPayment[]> =>
   Payment.find({ userId }).sort({ createdAt: -1 }).limit(100);
 
-// ---------------------------------------------------------------- checkout
+// checkout
 const ensureCustomer = async (stripe: Stripe, user: IUser): Promise<string> => {
   const existing = user.subscription?.stripeCustomerId;
   if (existing) return existing;
@@ -301,7 +292,7 @@ const ensureCustomer = async (stripe: Stripe, user: IUser): Promise<string> => {
   return customer.id;
 };
 
-/** Starts Stripe Checkout for the Premium subscription; the browser is sent to checkoutUrl. */
+// Starts Stripe Checkout for the Premium subscription; the browser is sent to checkoutUrl. 
 export const createPremiumCheckout = async (userId: string): Promise<{ checkoutUrl: string }> => {
   const user = await findUserOr404(userId);
   if (effectivePlan(user) === "premium" || hasLiveStripeSubscription(user)) {
@@ -342,10 +333,6 @@ export const createPremiumCheckout = async (userId: string): Promise<{ checkoutU
   return { checkoutUrl: session.url };
 };
 
-/**
- * Called when Stripe sends the candidate back: reads the Checkout session and applies the
- * subscription right away, so Premium works even before (or without) the webhook.
- */
 export const confirmPremiumCheckout = async (userId: string, sessionId: string): Promise<SubscriptionStatus> => {
   if (!/^cs_[A-Za-z0-9_]+$/.test(sessionId)) throw new AppError("Invalid checkout session id", 400);
   const stripe = stripeOr503();
@@ -369,7 +356,7 @@ export const confirmPremiumCheckout = async (userId: string, sessionId: string):
   return getSubscriptionStatus(userId);
 };
 
-// ---------------------------------------------------------------- cancel / resume
+
 const liveSubscriptionIdOr409 = (user: IUser): string => {
   if (!hasLiveStripeSubscription(user)) {
     throw new AppError("You don't have an active Premium subscription", 409);
@@ -377,7 +364,7 @@ const liveSubscriptionIdOr409 = (user: IUser): string => {
   return user.subscription!.stripeSubscriptionId!;
 };
 
-/** Cancels at the end of the paid period: Premium stays until then and doesn't renew. */
+// Cancels at the end of the paid period: Premium stays until then and doesn't renew. 
 export const cancelSubscription = async (userId: string): Promise<SubscriptionStatus> => {
   const user = await findUserOr404(userId);
   const subscriptionId = liveSubscriptionIdOr409(user);
@@ -390,7 +377,7 @@ export const cancelSubscription = async (userId: string): Promise<SubscriptionSt
   return toSubscriptionStatus(saved ?? user);
 };
 
-/** Undoes a pending cancel, so the subscription renews as normal. */
+// Undoes a pending cancel, so the subscription renews as normal. 
 export const resumeSubscription = async (userId: string): Promise<SubscriptionStatus> => {
   const user = await findUserOr404(userId);
   const subscriptionId = liveSubscriptionIdOr409(user);
@@ -403,8 +390,7 @@ export const resumeSubscription = async (userId: string): Promise<SubscriptionSt
   return toSubscriptionStatus(saved ?? user);
 };
 
-// ---------------------------------------------------------------- webhook
-/** Handles one verified Stripe event. Throws on failure so Stripe retries it. */
+//  webhook Handles one verified Stripe event Throws on failure so Stripe retries it. 
 export const handleStripeEvent = async (event: Stripe.Event): Promise<void> => {
   switch (event.type) {
     case "checkout.session.completed": {
@@ -434,11 +420,8 @@ export const handleStripeEvent = async (event: Stripe.Event): Promise<void> => {
   }
 };
 
-// ---------------------------------------------------------------- expiry
-/**
- * Hourly sweep (config/planExpiryScheduler.ts): premium plans whose end date has passed go
- * back to free. A Stripe plan is re-read from Stripe first, in case a renewal webhook was missed.
- */
+ // Hourly sweep (config/planExpiryScheduler.ts): premium plans whose end date has passed go
+
 export const expireLapsedPlans = async (): Promise<number> => {
   const lapsed = await User.find({ plan: "premium", planExpiresAt: { $lte: new Date() } }).limit(200);
   let expired = 0;
@@ -463,8 +446,7 @@ export const expireLapsedPlans = async (): Promise<number> => {
   return expired;
 };
 
-// ---------------------------------------------------------------- admin
-/** Admin grant/removal of Premium for a candidate, optionally until a date. */
+// Admin grant/removal of Premium for a candidate, optionally until a date. 
 export const setPlanByAdmin = async (
   userId: string,
   plan: UserPlan,

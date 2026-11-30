@@ -18,8 +18,7 @@ const router = Router();
 router.get("/job/:jobId", requireAuth, requireRole("hr"), listApplicationsForJobHandler);
 router.get("/job/:jobId/matched", requireAuth, requireRole("hr"), listMatchedApplicationsForJobHandler);
 
-// Registered before the "/:applicationId/..." routes below — otherwise e.g.
-// PATCH /bulk/status would match "/:applicationId/status" with applicationId="bulk".
+// This route is placed first so `/bulk/status` isn't mistaken for an application ID route.
 router.patch("/bulk/status", requireAuth, requireRole("hr"), bulkUpdateStatusHandler);
 router.post("/bulk/ai-interview", requireAuth, requireRole("hr"), bulkAiInterviewHandler);
 router.post("/bulk/org-interview-invite", requireAuth, requireRole("hr"), bulkOrgInterviewInviteHandler);

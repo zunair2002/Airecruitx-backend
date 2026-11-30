@@ -5,6 +5,7 @@ import { extractTextFromFile } from "../../../shared/util/extractTextFromFile";
 import { SKILLS_DICTIONARY } from "../../../data/skills";
 
 interface CreateJobInput {
+  companyName?: string;
   title: string;
   description: string;
   requiredSkills: string[];
@@ -52,6 +53,9 @@ export const createJob = async (hrId: string, input: CreateJobInput): Promise<IJ
   }
 
   let jdFileUrl: string | undefined;
+  if (!input.companyName?.trim()) {
+    throw new AppError("Add your company name to your HR profile before posting a job", 400);
+  }
   let jdRawText: string | undefined;
   if (input.jdFile) {
     jdRawText = await extractTextFromFile(input.jdFile.buffer, input.jdFile.mimetype);
@@ -70,6 +74,7 @@ export const createJob = async (hrId: string, input: CreateJobInput): Promise<IJ
   }
 
   return Job.create({
+    companyName: input.companyName.trim(),
     hrId,
     title: input.title.trim(),
     description: input.description.trim(),

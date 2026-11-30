@@ -177,13 +177,6 @@ const toPicked = (q: PracticeQuestion): PickedPracticeQuestion => ({
   question: q.question, stage: q.stage, topic: q.topic, keyPoints: [...q.key_points], level: q.level, source: "bank",
 });
 
-/**
- * Picks one practice round. Never repeats a question inside the session.
- * - generic + technical: avoid the last 5 sessions; if a slot runs short, previously asked
- *   questions are allowed, then (technical only) an adjacent level is used — each fallback is
- *   reported in `warnings`.
- * - intro + closing (only 3 / 6 questions): just avoid the previous session's question if possible.
- */
 export function selectPracticeQuestions(
   stage: "basic" | "technical",
   track: TrackId,

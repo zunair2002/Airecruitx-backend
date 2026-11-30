@@ -4,6 +4,7 @@ export type JobStatus = "open" | "closed";
 
 export interface IJob extends Document {
   hrId: Types.ObjectId;
+  companyName?: string;
   title: string;
   description: string;
   requiredSkills: string[];
@@ -22,6 +23,7 @@ const jobSchema = new Schema<IJob>(
       required: true,
       index: true,
     },
+    companyName: { type: String, trim: true },
     title: {
       type: String,
       required: true,

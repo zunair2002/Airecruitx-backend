@@ -39,11 +39,6 @@ export const resumeSubscriptionHandler = asyncHandler(async (req: Request, res: 
 export const listPaymentsHandler = asyncHandler(async (req: Request, res: Response) => {
   res.status(200).json({ success: true, data: await billingService.listPayments(userIdOf(req)) });
 });
-
-/**
- * POST /api/billing/webhook — Stripe only. Mounted with express.raw() before express.json()
- * (see app.ts) because the signature is checked against the exact request bytes.
- */
 export const stripeWebhookHandler = async (req: Request, res: Response): Promise<void> => {
   const secret = stripeWebhookSecret();
   if (!secret) {

@@ -33,10 +33,6 @@ const OTP_VALIDITY_MS = 10 * 60 * 1000; // 10 minutes
 
 const generateOtp = (): string => String(randomInt(100000, 1000000));
 
-// Creates the account but does NOT log the candidate in — password-based signups must
-// verify ownership of the email (via the OTP just sent) before they get a session; see
-// verifyEmail below, which is where the token is actually issued. Google accounts skip
-// all of this (see googleLogin) since Google has already verified the email.
 export const signup = async (input: SignupInput): Promise<{ email: string }> => {
   const { name, email, password, role } = input;
   const normalizedEmail = email.toLowerCase();
@@ -50,8 +46,6 @@ export const signup = async (input: SignupInput): Promise<{ email: string }> => 
   const expiresAt = new Date(Date.now() + OTP_VALIDITY_MS);
   const [passwordHash, otpHash] = await Promise.all([bcrypt.hash(password, 10), bcrypt.hash(otp, 10)]);
 
-  // Repeating signup before verification simply replaces the pending code. This
-  // lets a user recover when the first email is delayed without creating a User.
   await PendingSignup.findOneAndUpdate({ email: normalizedEmail }, {
     name,
     email: normalizedEmail,
@@ -80,7 +74,6 @@ export const verifyEmail = async (
   const pending = await PendingSignup.findOne({ email: normalizedEmail }).select("+passwordHash +otpHash");
   if (!pending || pending.expiresAt.getTime() < Date.now()) {
     if (pending) await PendingSignup.deleteOne({ _id: pending._id });
-    // Allows accounts created by the prior implementation to finish verification.
     if (existingUser) return verifyLegacyEmail(existingUser, otp);
     throw new AppError("Invalid email or code", 400);
   }
@@ -208,8 +201,6 @@ export const googleLogin = async (
     return { token, user: existing };
   }
 
-  // New Google user: no password field is ever set, matching the schema's optional
-  // password. Google has already verified this email, so no OTP step is needed.
   const newUser = await User.create({
     firebaseUid: decoded.uid,
     name: decoded.name || decoded.email.split("@")[0],
